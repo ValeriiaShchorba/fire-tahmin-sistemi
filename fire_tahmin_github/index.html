@@ -1,0 +1,1839 @@
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Yapay Zeka Fire Tahmini & Proses Hafızası</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap"
+    rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            mes: {
+              darkBg: '#090d16',
+              darkCard: '#111726',
+              darkSub: '#192238',
+              lightBg: '#e9edf5',
+              lightCard: '#ffffff',
+              lightSub: '#f1f5f9',
+              accent: '#0ea5e9',
+              accentCyan: '#06b6d4',
+              accentNavy: '#1e3a8a',
+            }
+          },
+          boxShadow: {
+            'soft-dark': '0 12px 30px -10px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.05)',
+            'soft-light': '0 12px 30px -10px rgba(100, 116, 139, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.9)',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Açık temada beyaz kartları koruyan hafif mavi arka plan ve cam etkisi. */
+    html:not(.dark) body {
+      background-color: #dce9f8;
+      background-image:
+        radial-gradient(ellipse at 10% 10%, rgba(101, 166, 224, .23), transparent 45%),
+        radial-gradient(ellipse at 90% 70%, rgba(140, 183, 232, .22), transparent 50%);
+      background-attachment: fixed;
+    }
+    html:not(.dark) [class~="bg-mes-lightCard"],
+    html:not(.dark) [class~="dark:bg-slate-900/90"],
+    html:not(.dark) [class~="bg-white/95"],
+    html:not(.dark) [class~="dark:bg-[#1e293b]"] {
+      background-color: rgba(255, 255, 255, .78);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 12px 30px -15px rgba(57, 91, 135, .25), inset 0 1px 0 rgba(255, 255, 255, .8);
+    }
+    /* Koyu temada mevcut kart renklerini koruyan yumuşak cam yüzey. */
+    html.dark body[class] {
+      background-color: #152a46;
+      background-image:
+        radial-gradient(ellipse at 13% 8%, rgba(29, 78, 137, .28), transparent 42%),
+        radial-gradient(ellipse at 90% 70%, rgba(24, 61, 112, .25), transparent 48%);
+      background-attachment: fixed;
+    }
+    html.dark [class~="dark:bg-mes-darkCard"],
+    html.dark [class~="dark:bg-slate-900/90"],
+    html.dark [class~="dark:bg-[#1e293b]"] {
+      background-color: rgba(17, 26, 45, .78);
+      border-color: rgba(151, 181, 219, .16);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 12px 30px -14px rgba(2, 8, 23, .6), inset 0 1px 0 rgba(255, 255, 255, .07);
+    }
+    .fire-value-glow {
+      color: #fff;
+      text-shadow: 0 0 8px rgba(74, 222, 128, .8), 0 0 23px rgba(34, 197, 94, .55);
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    input[type=range] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 8px;
+      border-radius: 9999px;
+      outline: none;
+    }
+
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #0ea5e9;
+      cursor: pointer;
+      box-shadow: 0 0 12px rgba(14, 165, 233, 0.7);
+      transition: transform 0.1s;
+    }
+
+    /* Gizlenen sekmelerin sayfada kesinlikle yer (boşluk) kaplamasını engelle */
+    .hidden {
+      display: none !important;
+      height: 0 !important;
+      min-height: 0 !important;
+      margin: 0 !important;
+      padding: 0 !important;
+    }
+
+    /* Telemetri sekmesini doğrudan yukarı bağla */
+    #tab-reports {
+      position: relative;
+      top: 0;
+      margin-top: 0;
+      height: auto;
+      min-height: 0;
+    }
+  </style>
+</head>
+
+<body
+  class="bg-mes-lightBg dark:bg-mes-darkBg text-slate-800 dark:text-slate-100 min-h-screen transition-colors duration-300 p-3 sm:p-6 flex flex-col justify-start">
+
+  <div role="status" style="padding:10px;text-align:center;background:#0c4a6e;color:white;border-radius:10px;margin-bottom:12px;font:600 13px sans-serif">SİMÜLASYON — Veriler örnektir; model gerçek üretim için doğrulanmamıştır.</div>
+  <!-- ================= 0. GİRİŞ MODALI ================= -->
+  <!-- Kullanıcı Giriş Modalı -->
+  <div id="login-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm">
+    <div class="w-full max-w-md p-8 bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl">
+
+      <div class="text-center mb-6">
+        <h2 class="text-2xl font-bold text-slate-100">Fire Tahmin Sistemi</h2>
+        <p class="text-xs text-slate-400 mt-1">Simülasyon girişi: demo / demo</p>
+      </div>
+
+      <form id="login-form" onsubmit="handleUserLogin(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-400 mb-1.5">Kullanıcı Adı</label>
+          <input type="text" id="login-username" required placeholder="admin veya operator"
+            class="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 text-sm">
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-400 mb-1.5">Şifre</label>
+          <input type="password" id="login-password" required placeholder="••••"
+            class="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 text-sm">
+        </div>
+
+        <div id="login-error-msg" class="text-xs text-rose-400 text-center font-medium hidden"></div>
+
+        <button type="submit"
+          class="w-full mt-2 py-2.5 px-4 bg-cyan-600 hover:bg-cyan-500 active:bg-cyan-700 text-white text-sm font-semibold rounded-lg transition-colors duration-150 shadow-lg shadow-cyan-950/50">
+          Sisteme Giriş Yap
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= E-POSTA ALARM BİLDİRİMİ ================= -->
+  <div id="emailToast"
+    class="fixed top-3 left-3 right-3 sm:left-auto sm:right-5 z-40 hidden max-w-sm bg-rose-950/95 border border-rose-800 text-rose-200 p-3 sm:p-4 rounded-2xl shadow-2xl backdrop-blur-md flex items-start gap-3">
+    <div class="text-xl">📧</div>
+    <div class="text-xs">
+      <strong class="block font-bold text-white text-sm">Kalite Alarmı İletildi!</strong>
+      <span>Kritik fire eşiği aşıldı. Bu sürümde gerçek e-posta gönderilmez.</span>
+    </div>
+  </div>
+
+  <!-- ================= ÜST ÇUBUK ================= -->
+  <header class="max-w-7xl w-full mx-auto flex flex-col gap-3 mb-4 sm:mb-6">
+    <div class="flex items-center justify-between flex-wrap gap-3">
+      <!-- SOL: Başlık ve Logo -->
+      <!-- SOL: KALIN 'SP' AMBLEMİ & FİRE TAHMİN SİSTEMİ BAŞLIĞI -->
+      <div class="flex items-center gap-3.5">
+
+        <!-- KALIN 'WP' (WASTE PREDICTION) AMBLEMİ & İÇİNDE KÜÇÜK YILDIZ -->
+        <div
+          class="flex items-center justify-center flex-shrink-0 cursor-pointer select-none transition-transform duration-200 hover:scale-105">
+          <svg class="w-10 h-10 sm:w-11 sm:h-11" viewBox="0 0 110 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <!-- Sitenin Kurumsal Mavi Degradesi -->
+              <linearGradient id="wpBrandGrad" x1="10" y1="15" x2="100" y2="95" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#38bdf8" />
+                <stop offset="55%" stop-color="#0284c7" />
+                <stop offset="100%" stop-color="#0369a1" />
+              </linearGradient>
+            </defs>
+
+            <!-- 1. Kalın 'W' Harfi (Waste / Atık-Fire) -->
+            <path
+              d="M10 24 L21 24 L29 68 L39 24 L49 24 L59 68 L67 24 L77 24 L64 92 L53 92 L44 48 L35 92 L24 92 L10 24 Z"
+              fill="url(#wpBrandGrad)" />
+
+            <!-- 2. Kalın 'P' Harfi (Prediction / Tahmin) -->
+            <path d="M72 24 L72 92 L83 92 L83 62 C94 62 104 54 104 43 C104 31 94 24 83 24 L72 24 Z 
+             M83 34 C88 34 93 37 93 43 C93 48 88 52 83 52 L83 34 Z" fill="url(#wpBrandGrad)" />
+
+            <!-- 3. 'P' Harfinin İçindeki Küçük Kalite / AI Yıldızı -->
+            <path d="M83 38 Q83 43 79.5 43 Q83 43 83 48 Q83 43 86.5 43 Q83 43 83 38 Z" fill="#ffffff" />
+            <circle cx="83" cy="43" r="1.2" fill="#38bdf8" />
+          </svg>
+        </div>
+
+        <!-- Sistem Başlığı & Versiyon Rozeti -->
+        <div class="flex flex-col">
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-black tracking-tight text-slate-900 dark:text-white">
+              Fire Tahmin Sistemi
+            </h1>
+            <span
+              class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20">
+              XGB v1.0.0
+            </span>
+          </div>
+          <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">
+            Akıllı Kalite & Proses Hafızası
+          </p>
+        </div>
+
+      </div>
+      <!-- SAĞ: MERKEZİ ÜRETİM STOK SEÇİCİ (YENİ EKLENEN ŞIK ŞALTER) -->
+      <div class="flex items-center gap-2.5">
+
+        <!-- Dinamik Yarı Şeffaf Stok Kapsülü -->
+        <div
+          class="flex items-center gap-2 px-3 py-1.5 rounded-2xl backdrop-blur-md transition-all duration-300
+              bg-white/80 dark:bg-slate-900/70 border border-slate-300/80 dark:border-purple-500/30 shadow-sm dark:shadow-lg">
+          <div class="flex items-center gap-1.5">
+            <span class="relative flex h-2 w-2">
+              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
+              <span class="relative inline-flex rounded-full h-2 w-2 bg-cyan-500"></span>
+            </span>
+            <span class="text-[10px] font-bold tracking-wider uppercase text-slate-500 dark:text-slate-400">Üretim
+              Stoğu:</span>
+          </div>
+
+          <select id="lotSelect"
+            class="text-xs font-bold rounded-xl px-2.5 py-1 outline-none cursor-pointer transition-colors duration-200
+             bg-slate-100 text-slate-800 border border-slate-300 hover:border-cyan-500 focus:border-cyan-600
+             dark:bg-slate-800/90 dark:text-cyan-300 dark:border-slate-700 dark:hover:border-purple-500 dark:focus:ring-1 dark:focus:ring-purple-400">
+            <option value="LOT-A-901">Stok-1 (Polipropilen - PP)</option>
+            <option value="LOT-B-204">Stok-2 (ABS Plastik)</option>
+            <option value="LOT-C-102">Stok-3 (Poliamid - PA66)</option>
+          </select>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <label class="text-xs font-semibold text-slate-500">Makine:</label>
+          <select id="machineSelect"
+            class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs rounded-xl px-2.5 py-1.5 font-medium text-slate-700 dark:text-slate-200">
+            <option value="ALL">Tüm Makineler</option>
+            <option value="INJ-01 (150T)">INJ-01 (150T)</option>
+            <option value="INJ-02 (250T)">INJ-02 (250T)</option>
+            <option value="INJ-03 (350T)">INJ-03 (350T)</option>
+          </select>
+        </div>
+
+
+
+      </div>
+
+      <!-- Menü Butonları -->
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 text-xs font-semibold">
+        <button id="nav-live" onclick="switchView('live')"
+          class="nav-tab-btn px-3.5 py-1.5 rounded-full text-xs font-medium transition text-slate-600 dark:text-slate-300">
+          Canlı Hat
+        </button>
+        <button id="nav-manual" onclick="switchView('manual')"
+          class="whitespace-nowrap px-3.5 py-1.5 rounded-full text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">Manuel
+          Tahmin</button>
+        <button id="nav-matrix" onclick="switchView('matrix')"
+          class="whitespace-nowrap px-3.5 py-1.5 rounded-full text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">Stok
+          Hafızası</button>
+        <button id="nav-reports" onclick="switchView('reports')"
+          class="whitespace-nowrap px-3.5 py-1.5 rounded-full text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">Telemetri
+          Kayıtları</button>
+        <button id="nav-ai-logs" onclick="switchView('ai-logs')"
+          class="px-3.5 py-1.5 rounded-full text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition">
+          AI Kayıtları
+        </button>
+      </div>
+
+
+      <!-- Modern Vektörel Tema Butonu (Emoji Yok) -->
+      <button id="themeToggleBtn" onclick="toggleTheme()" title="Görünüm Modunu Değiştir" class="w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-300 shadow-sm
+           bg-sky-100 border border-sky-300 text-sky-600 hover:bg-sky-200
+           dark:bg-slate-800 dark:border-slate-700 dark:text-white dark:hover:bg-slate-700">
+
+        <!-- Güneş SVG (Aydınlık modda gösterilir) -->
+        <svg id="iconSun" class="w-4 h-4 hidden text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="4" stroke-width="2"></circle>
+          <path stroke-width="2" stroke-linecap="round"
+            d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+        </svg>
+
+        <!-- Ay SVG (Karanlık modda gösterilir) -->
+        <svg id="iconMoon" class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+        </svg>
+      </button>
+
+    </div> <!-- Kapanış div'i -->
+  </header>
+
+  <!-- ================= 1. SEKME: CANLI HAT (AÇIK & KARANLIK MOD TAM UYUMLU) ================= -->
+  <main id="tab-live" class="max-w-7xl w-full mx-auto flex-1 flex flex-col gap-5">
+
+    <!-- ÜST BÖLÜM: CANLI METRİK & SENSÖRLER -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+      <!-- SOL: Canlı Fire Oranı Kartı -->
+      <div
+        class="lg:col-span-6 bg-gradient-to-br from-sky-600 via-sky-700 to-indigo-900 text-white rounded-3xl p-6 shadow-xl flex flex-col justify-between">
+        <div>
+          <div class="flex justify-between items-center text-xs font-semibold text-sky-200">
+            <span>Canlı Hat Fire Tahmin Oranı</span>
+            <span id="txtLiveStatus"
+              class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[10px] font-mono font-bold">OPTİMAL</span>
+          </div>
+          <div class="my-4">
+            <div id="txtLiveScrapVal" class="font-mono text-6xl font-black tracking-tight leading-none fire-value-glow">%1.45
+            </div>
+            <p class="text-xs text-sky-200 mt-2">Sensör telemetrisi tolerans sınırlarında akıyor.</p>
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-white/10 flex items-center justify-between text-xs">
+          <div>
+            <span class="text-sky-300 block text-[10px] uppercase font-bold tracking-wider">Aktif Stok</span>
+            <span id="txtLiveActiveStok" class="font-mono font-bold text-amber-300 text-xs sm:text-sm">Stok-1
+              (PP)</span>
+          </div>
+          <div class="text-right">
+            <span class="text-sky-300 block text-[10px] uppercase font-bold tracking-wider">Durum</span>
+            <span class="font-mono font-bold text-emerald-300 text-xs sm:text-sm">Stabil Akış ●</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- SAĞ: Anlık Sensör Telemetrisi Kartı -->
+      <div class="lg:col-span-6 rounded-3xl p-6 transition-all duration-300 shadow-soft-light dark:shadow-soft-dark border flex flex-col justify-between
+                  bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-800">
+        <div>
+          <div class="flex justify-between items-center text-xs mb-2">
+            <span class="font-bold uppercase tracking-wider text-[11px] text-slate-500 dark:text-slate-400">Proses
+              Hafızası Eşleşmesi</span>
+            <span id="badgeHafizaDurum"
+              class="px-2.5 py-0.5 rounded-full font-mono text-[10px] font-bold border text-emerald-600 dark:text-emerald-400 border-emerald-500/30 bg-emerald-500/10">SİMÜLASYON</span>
+          </div>
+          <h3 id="txtHafizaBaslik" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white mt-1">Stabil ve
+            Güvenli Vuruş</h3>
+          <p id="txtHafizaAciklama" class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">Makine
+            referans altın proses sınırlarında çalışıyor.</p>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+          <div
+            class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/50 text-center">
+            <span class="text-[10px] font-semibold text-slate-400 block mb-1">Kovan Isısı</span>
+            <span id="txtLiveTemp" class="font-mono font-bold text-sky-600 dark:text-sky-400 text-sm sm:text-base">182.0
+              °C</span>
+          </div>
+          <div
+            class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/50 text-center">
+            <span class="text-[10px] font-semibold text-slate-400 block mb-1">Baskı Basıncı</span>
+            <span id="txtLivePress"
+              class="font-mono font-bold text-cyan-600 dark:text-cyan-400 text-sm sm:text-base">4.8 bar</span>
+          </div>
+          <div
+            class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/50 text-center">
+            <span class="text-[10px] font-semibold text-slate-400 block mb-1">Hammadde Nemi</span>
+            <span id="txtLiveMoist"
+              class="font-mono font-bold text-indigo-600 dark:text-indigo-400 text-sm sm:text-base">%1.35</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ORTA BÖLÜM: ÇİFT TEMA UYUMLU AI TEŞHİS PANELİ -->
+    <div class="w-full rounded-3xl p-6 transition-all duration-300 backdrop-blur-xl border shadow-soft-light dark:shadow-soft-dark
+                bg-white/95 dark:bg-slate-900/90 border-slate-200/90 dark:border-purple-500/30">
+
+      <!-- Başlık Çubuğu -->
+      <div
+        class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800 mb-5">
+        <div class="flex items-center gap-3">
+          <div
+            class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-purple-600 to-cyan-500 flex items-center justify-center text-white shadow-md shadow-purple-500/20">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Simülasyon Parametre Yorumu
+              </h3>
+              <span id="aiBadgeOncelik"
+                class="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-300 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700">BEKLEMEDE</span>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Simülasyon tahmini ve örnek parametreler</p>
+          </div>
+        </div>
+
+        <button onclick="calistirAiAnalizi()" id="btnAiAnaliz"
+          class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs shadow-lg shadow-purple-600/25 transition-all flex items-center justify-center gap-2 active:scale-95">
+          <span>Simülasyonu Yorumla</span>
+          <span id="aiSpinner" class="hidden animate-spin">⟳</span>
+        </button>
+      </div>
+
+      <!-- Çıktı Tablosu: Sol Teşhis / Sağ Reçete -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+        <!-- Sol: Kök Neden Teşhisi -->
+        <div class="lg:col-span-7 rounded-2xl p-5 border flex flex-col justify-between transition-colors
+                    bg-slate-50/90 dark:bg-slate-950/60 border-slate-200/80 dark:border-slate-800/80">
+          <div>
+            <div class="flex items-center justify-between text-xs font-semibold mb-3">
+              <span class="text-cyan-600 dark:text-cyan-400 font-bold flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-cyan-500"></span> SİMÜLASYON YORUMU
+              </span>
+              <span id="aiTxtGuvenSkoru" class="font-mono text-[11px] text-slate-400">Güven: -</span>
+            </div>
+            <ul id="aiListTeshisler" class="space-y-2.5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+              <li class="text-slate-400 italic">Analizi başlatmak için yukarıdaki butona tıklayın...</li>
+            </ul>
+          </div>
+
+          <div
+            class="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+            <span>Malzeme: <strong id="aiTxtMalzeme" class="text-slate-800 dark:text-white">-</strong></span>
+            <span>Dağılım: <strong id="aiTxtDagilim" class="text-slate-800 dark:text-white">-</strong></span>
+          </div>
+        </div>
+
+        <!-- Sağ: Reçete ve Aksiyon -->
+        <div class="lg:col-span-5 rounded-2xl p-5 border flex flex-col justify-between transition-colors
+                    bg-purple-50/70 dark:bg-purple-950/20 border-purple-200/70 dark:border-purple-500/20">
+          <div>
+            <span class="text-xs font-bold text-purple-700 dark:text-purple-300 block mb-3">⚡ ÖNERİLEN AKSİYON
+              REÇETESİ</span>
+            <ul id="aiListAksiyonlar" class="space-y-2 text-xs text-slate-800 dark:text-slate-200">
+              <li class="text-slate-400 italic">Aksiyon maddeleri burada listelenecektir.</li>
+            </ul>
+          </div>
+
+          <div
+            class="mt-4 pt-3 border-t border-purple-200/80 dark:border-purple-500/20 flex items-center justify-between text-[11px]">
+            <span class="text-slate-500 dark:text-slate-400 font-semibold">Sistem Toleransı:</span>
+            <span id="aiTxtTolerans" class="font-bold font-mono text-emerald-600 dark:text-emerald-400">NORMAL</span>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+
+    <!-- ALT BÖLÜM: SHAP VE TREND GRAFİKLERİ -->
+    <div class="grid grid-cols-1 md:grid-cols-12 gap-5">
+
+      <!-- Sol: SHAP Dağılımı -->
+      <div class="md:col-span-5 rounded-3xl p-5 transition-all duration-300 shadow-soft-light dark:shadow-soft-dark border
+                  bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-800">
+        <h2 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white mb-3">Referans Sapma Dağılımı (kural tabanlı)
+        </h2>
+        <div class="relative flex items-center justify-center h-44">
+          <canvas id="donutShap"></canvas>
+          <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+            <span id="donutCenterVal" class="text-lg font-bold font-mono text-slate-800 dark:text-white">%1.45</span>
+            <span class="text-[9px] text-slate-400 uppercase font-bold">HAFIZA</span>
+          </div>
+        </div>
+        <div class="mt-3 space-y-1.5 text-xs">
+          <div class="flex justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+            <span class="text-slate-500 dark:text-slate-400">Kovan Isısı:</span>
+            <strong id="shapPctTemp" class="text-sky-600 dark:text-sky-400 font-mono">33%</strong>
+          </div>
+          <div class="flex justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+            <span class="text-slate-500 dark:text-slate-400">Hammadde Nemi:</span>
+            <strong id="shapPctMoist" class="text-cyan-600 dark:text-cyan-400 font-mono">34%</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sağ: Trend Çizgisi -->
+      <div class="md:col-span-7 rounded-3xl p-5 transition-all duration-300 shadow-soft-light dark:shadow-soft-dark border flex flex-col justify-between
+                  bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-800">
+        <div class="flex justify-between items-center mb-2">
+        <h2 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Simülasyon Tahmini ve Örnek Kalite Trendi
+          </h2>
+          <span class="text-[10px] text-slate-400 font-mono">Son 12 Vuruş</span>
+        </div>
+        <div class="h-52 w-full"><canvas id="lineTrend"></canvas></div>
+      </div>
+
+    </div>
+
+  </main>
+
+  <!-- ================= 2. SEKME: MANUEL TAHMİN (GLOBAL STOK ENTEGRELİ) ================= -->
+  <main id="tab-manual"
+    class="hidden max-w-7xl w-full mx-auto flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-stretch">
+    <div class="lg:col-span-5 flex flex-col justify-between h-full">
+      <div
+        class="bg-gradient-to-b from-indigo-700 via-sky-800 to-mes-darkCard text-white rounded-3xl p-6 sm:p-8 shadow-xl flex flex-col justify-between h-full">
+        <div>
+          <div class="flex justify-between items-center text-xs text-indigo-200">
+            <span>Manuel Simülasyon Sonucu</span>
+            <span id="txtManualStatus"
+              class="px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-bold">OPTİMAL</span>
+          </div>
+          <div class="my-6">
+            <div id="txtManualScrapVal" class="font-mono text-6xl sm:text-7xl font-black">%1.45</div>
+            <p id="txtManualPrescription" class="text-xs text-indigo-200 mt-3 leading-relaxed">
+              Bu sürgü parametreleriyle öngörülen fire tolerans aralığındadır.
+            </p>
+          </div>
+        </div>
+
+        <div class="pt-4 border-t border-white/10 space-y-2 text-xs">
+          <div class="flex justify-between text-indigo-200">
+            <span>Seçili Stok:</span>
+            <strong id="lblManualSelectedLot" class="text-cyan-300 font-mono font-bold">Stok-1 (PP)</strong>
+          </div>
+          <div class="flex justify-between text-indigo-200">
+            <span>Kritik Eşik:</span>
+            <strong class="text-rose-300 font-mono">≥ %5.5 Fire</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div
+      class="lg:col-span-7 bg-mes-lightCard dark:bg-mes-darkCard rounded-3xl p-6 sm:p-8 border border-slate-200/80 dark:border-slate-800/80 shadow-soft-light dark:shadow-soft-dark flex flex-col justify-between">
+      <div>
+        <div class="flex justify-between items-center mb-6">
+          <div>
+            <h2 class="text-base font-bold text-slate-900 dark:text-white">What-If Manuel Sürgüler</h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Canlı hattan bağımsız, anlık parametre simülasyonu.
+            </p>
+          </div>
+          <!-- DROPDOWN YERİNE MERKEZİ ŞALTERE BAĞLI ROZET -->
+          <div class="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-purple-500/10 border border-purple-500/30">
+            <span class="w-2 h-2 rounded-full bg-purple-400 animate-pulse"></span>
+            <span id="badgeManualActiveStok" class="text-xs font-bold text-purple-300 font-mono">Stok-1 (PP)</span>
+          </div>
+        </div>
+
+        <div class="space-y-6">
+          <div>
+            <div class="flex justify-between text-xs font-semibold mb-1">
+              <span>Kovan Sıcaklığı</span><span id="lblManualTemp"
+                class="font-mono text-sky-500 font-bold text-sm">182.0 °C</span>
+            </div>
+            <input id="rngManualTemp" type="range" min="170" max="225" step="0.5" value="182"
+              oninput="updateSliderLabels(); debouncedManual();" class="w-full bg-slate-200 dark:bg-slate-800">
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs font-semibold mb-1">
+              <span>Baskı Basıncı</span><span id="lblManualPress" class="font-mono text-cyan-500 font-bold text-sm">4.8
+                bar</span>
+            </div>
+            <input id="rngManualPress" type="range" min="3.5" max="6.5" step="0.1" value="4.8"
+              oninput="updateSliderLabels(); debouncedManual();" class="w-full bg-slate-200 dark:bg-slate-800">
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs font-semibold mb-1">
+              <span>Hammadde Nemi</span><span id="lblManualMoist"
+                class="font-mono text-indigo-500 font-bold text-sm">%1.35</span>
+            </div>
+            <input id="rngManualMoist" type="range" min="0.5" max="4.0" step="0.05" value="1.35"
+              oninput="updateSliderLabels(); debouncedManual();" class="w-full bg-slate-200 dark:bg-slate-800">
+          </div>
+        </div>
+      </div>
+
+      <div class="flex gap-3 mt-6 pt-4 border-t border-slate-100 dark:border-slate-800">
+        <button onclick="setManualCrisisValues()"
+          class="flex-1 py-3 rounded-2xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 font-semibold text-xs border border-rose-500/30 transition">🔥
+          Kritik Senaryo Testi</button>
+        <button onclick="resetManualSliders()"
+          class="py-3 px-5 rounded-2xl bg-slate-100 dark:bg-mes-darkSub text-xs font-semibold">Sıfırla</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- ================= 3. SEKME: STOK PROSES HAFIZASI ================= -->
+  <main id="tab-matrix"
+    class="hidden max-w-7xl w-full mx-auto flex-1 bg-mes-lightCard dark:bg-mes-darkCard rounded-3xl p-4 sm:p-6 border border-slate-200/80 dark:border-slate-800/80 shadow-soft-light dark:shadow-soft-dark space-y-8">
+
+    <!-- BÖLÜM 1: MEVCUT PROSES VE MODEL PARAMETRE MATRİSİ -->
+    <div>
+      <div class="flex justify-between items-center mb-3">
+        <div>
+          <h2 class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100">Stok Proses Hafızası</h2>
+          <p class="text-[10px] text-slate-400">Örnek referanslar ve simülasyon tahmin geçmişi</p>
+        </div>
+        <span
+          class="text-xs font-mono font-bold text-emerald-500 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">Dinamik
+          Hafıza</span>
+      </div>
+
+      <div class="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+        <table class="w-full text-left text-xs font-mono min-w-[500px]">
+          <thead class="bg-slate-100 dark:bg-mes-darkSub text-[10px]">
+            <tr>
+              <th class="p-2.5">Stok Tipi</th>
+              <th class="p-2.5 text-emerald-500">Örnek Isı</th>
+              <th class="p-2.5 text-emerald-500">Örnek Nem</th>
+              <th class="p-2.5 text-rose-400">Kritik Tahmin Isısı</th>
+              <th class="p-2.5">Ort. Tahmini Fire</th>
+              <th class="p-2.5 text-right">Durum</th>
+            </tr>
+          </thead>
+          <tbody id="tblMatrixBody" class="divide-y divide-slate-100 dark:divide-slate-800/80">
+            <tr>
+              <td colspan="6" class="p-3 text-center text-slate-400">Yükleniyor...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="mt-3 text-[11px] text-slate-400 flex justify-between items-center">
+          <span>Simülasyon tahminleri yerel örnek kayıtlarında tutulur.</span>
+        <button onclick="loadMatrixTable()" class="text-sky-500 font-bold hover:underline">Yenile</button>
+      </div>
+    </div>
+
+    <hr class="border-slate-200 dark:border-slate-800" />
+
+    <!-- BÖLÜM 2: YENİ EKLENEN DEPO VE HAMMADDE FİRE KARŞILAŞTIRMASI -->
+    <div>
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <!-- YENİ / SADE BAŞLIK: -->
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+            Stok Hafızası ve Karşılaştırma Matrisi
+          </h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">
+            Hammadde bazlı tolerans aralıkları ve referans kalite limitleri
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <label class="text-xs text-slate-400">Analiz Edilen:</label>
+          <span id="txtAnalizSeciliStok"
+            class="text-xs font-semibold px-2.5 py-0.5 rounded-lg bg-purple-500/20 text-purple-300 border border-purple-500/30">
+            Stok-1 (PP)
+          </span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+
+        <!-- Sol: Depo Firesi Giriş Formu -->
+        <div
+          class="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 p-4 sm:p-5 rounded-2xl flex flex-col justify-between">
+          <div>
+            <h4 class="text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span>
+              Yeni Depo / Ana Stok Firesi Bildir
+            </h4>
+            <p class="text-[11px] text-slate-400 mb-3">Ambarda zayi olan hammadde kaydı.</p>
+
+            <form id="formDepoFire" onsubmit="kaydetDepoFiresi(event)" class="space-y-3">
+              <!-- DROPDOWN YERİNE GİZLİ INPUT VE BİLGİ ROZETİ -->
+              <input type="hidden" id="inpDepoLotNo" value="LOT-A-901">
+              <div
+                class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
+                <span class="text-[11px] font-semibold text-slate-400 uppercase">Hedef Stok:</span>
+                <span id="lblDepoStok" class="text-xs font-bold text-amber-400 font-mono">Stok-1 (PP)</span>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[10px] font-semibold uppercase text-slate-400 mb-1">Fire Nedeni</label>
+                  <select id="inpDepoNeden" required
+                    class="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs focus:outline-none focus:border-cyan-500">
+                    <option value="TORBA_PATLAMA">Ambalaj / Torba Patlaması</option>
+                    <option value="NEMLENME">Aşırı Nemlenme / Bozulma</option>
+                    <option value="SAYIM_FARKI">Depo Sayım Eksiği</option>
+                    <option value="RAF_OMRU">Raf Ömrü Dolumu</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[10px] font-semibold uppercase text-slate-400 mb-1">Miktar (kg)</label>
+                  <input type="number" step="0.1" min="0.1" id="inpDepoMiktar" required placeholder="Örn: 15.5"
+                    class="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs focus:outline-none focus:border-cyan-500">
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-[10px] font-semibold uppercase text-slate-400 mb-1">Açıklama / Not</label>
+                <textarea id="inpDepoAciklama" rows="2" placeholder="Transfer sırasında hasar gördü..."
+                  class="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs focus:outline-none focus:border-cyan-500 resize-none"></textarea>
+              </div>
+
+              <div id="depo-fire-feedback" class="text-xs text-center font-medium hidden"></div>
+
+              <button type="submit"
+                class="w-full py-2 px-3 bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold rounded-lg transition-colors">
+                Depo Zayiatını Kaydet
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <!-- Sağ: Karşılaştırma Donut Grafiği ve Metrikleri -->
+        <div
+          class="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 p-4 sm:p-5 rounded-2xl flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <h4 class="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-cyan-400 inline-block"></span>
+                Fire Kaynak Dağılımı
+              </h4>
+              <span id="txtAnalizSeciliLot"
+                class="text-[10px] font-bold text-purple-300 bg-purple-950/60 border border-purple-800 px-2 py-0.5 rounded font-mono">Stok-1
+                (PP)</span>
+            </div>
+            <p class="text-[11px] text-slate-400 mb-2">Simülasyon için örnek depo ve proses fireleri; eklediğin depo kayıtları da toplama katılır.</p>
+
+            <div class="relative w-full h-44 flex items-center justify-center">
+              <canvas id="fireKarsilastirmaChart"></canvas>
+              <div class="absolute text-center pointer-events-none">
+                <span id="txtToplamZayiatKg"
+                  class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100">0.0 kg</span>
+                <span
+                  class="block text-[8px] sm:text-[9px] text-slate-400 uppercase tracking-wider font-semibold">Toplam
+                  Zayiat</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 mt-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div class="bg-white dark:bg-slate-800/50 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
+              <div class="flex items-center justify-between">
+                <span class="text-[9px] text-amber-500 font-semibold uppercase">Depo Firesi</span>
+                <span id="txtDepoPayYuzde" class="text-[10px] text-slate-400">%0</span>
+              </div>
+              <span id="txtDepoFireKg"
+                class="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 block mt-0.5">0.0 kg</span>
+            </div>
+
+            <div class="bg-white dark:bg-slate-800/50 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
+              <div class="flex items-center justify-between">
+                <span class="text-[9px] text-cyan-500 font-semibold uppercase">Proses Firesi</span>
+                <span id="txtProsesPayYuzde" class="text-[10px] text-slate-400">%0</span>
+              </div>
+              <span id="txtProsesFireKg"
+                class="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 block mt-0.5">0.0 kg</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+  </main>
+
+  <!-- ================= TELEMETRİ / RAPOR SEKME ALANI ================= -->
+
+  <!-- TELEMETRİ KAYITLARI SEKME İÇERİĞİ -->
+  <main id="tab-reports" class="hidden max-w-7xl w-full mx-auto flex-1 flex flex-col gap-4">
+    <!-- Üst Bilgi Kartı ve Excel/CSV Dışa Aktar Butonları -->
+    <div
+      class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-800 shadow-sm">
+
+      <!-- Dışa Aktarma Butonları -->
+      <div class="flex items-center gap-2">
+        <button onclick="exportTelemetryToCSV()"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold transition shadow-sm border border-slate-200 dark:border-slate-700">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+          CSV İndir
+        </button>
+        <button onclick="exportTelemetryToExcel()"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          Excel (.xlsx)
+        </button>
+      </div>
+    </div>
+
+    <!-- Tekli Geniş Telemetri Tablosu -->
+    <!-- TELEMETRİ TABLO ALANI -->
+    <!-- index.html içindeki tablo kapsayıcınız -->
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#1e293b] p-4 shadow-sm">
+      <div class="overflow-x-auto w-full">
+        <table class="w-full text-left text-xs">
+          <thead
+            class="text-slate-400 border-b border-slate-100 dark:border-slate-800/80 font-semibold text-[11px] uppercase tracking-wider">
+            <tr>
+              <th class="pb-3 px-3">Vuruş Zamanı</th>
+              <th class="pb-3 px-3">Makine / Hat</th>
+              <th class="pb-3 px-3">Stok Kodu</th>
+              <th class="pb-3 px-3">Kovan Sıcaklığı</th>
+              <th class="pb-3 px-3">Tahmini Fire</th>
+              <th class="pb-3 px-3 text-right">Hat Durumu</th>
+            </tr>
+          </thead>
+          <tbody id="telemetryTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/40">
+            <!-- Satırlar buraya yukarıdan aşağıya basılacak -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </main>
+  <!-- TAB: AI KAYITLARI -->
+  <div id="tab-ai-logs" class="hidden space-y-4">
+    <div
+      class="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#1e293b] shadow-sm">
+      <table class="w-full text-left">
+        <thead
+          class="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-800 text-xs">
+          <tr>
+            <th class="p-3.5">Zaman Damgası</th>
+            <th class="p-3.5">Stok / Malzeme</th>
+            <th class="p-3.5">Tahmini Fire</th>
+            <th class="p-3.5">Kritik Parametreler</th>
+            <th class="p-3.5">Yapay Zeka Yorumu & Aksiyon</th>
+          </tr>
+        </thead>
+        <tbody id="aiLogsTableBody" class="divide-y divide-slate-100 dark:divide-slate-800">
+          <!-- JS ile dolacak -->
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ================= JAVASCRIPT ================= -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <script>
+    // --- GENEL DEĞİŞKENLER VE STOK İSİMLENDİRME SÖZLÜĞÜ ---
+    const STOK_ISIMLERI = {
+      'LOT-A-901': 'Stok-1 (PP)',
+      'LOT-B-204': 'Stok-2 (ABS)',
+      'LOT-C-102': 'Stok-3 (PA66)'
+    };
+    let currentTelemetryLogs = [];
+    let donutChart = null;
+    let trendChart = null;
+    let fireKarsilastirmaChart = null;
+    let currentTab = 'live';
+    let debounceTimer = null;
+    let AKTIF_STOK = localStorage.getItem('secili_mes_stok') || 'LOT-A-901';
+
+    // --- SAYFA AÇILIŞINDA KURULUM ---
+    document.addEventListener('DOMContentLoaded', () => {
+      if (!localStorage.getItem('fire_theme_restore_v2')) {
+        localStorage.setItem('mes_theme', 'light');
+        localStorage.setItem('fire_theme_restore_v2', '1');
+      }
+      const savedTheme = localStorage.getItem('mes_theme') || 'light';
+      const html = document.documentElement;
+
+      if (savedTheme === 'light') {
+        html.classList.remove('dark');
+        updateThemeIcons(false);
+      } else {
+        html.classList.add('dark');
+        updateThemeIcons(true);
+      }
+
+      const globalSelect = document.getElementById('lotSelect');
+      if (globalSelect) {
+        globalSelect.value = AKTIF_STOK;
+        globalSelect.addEventListener('change', event => onGlobalStokDegisti(event.target.value));
+      }
+      const machineSelect = document.getElementById('machineSelect');
+      if (machineSelect) machineSelect.addEventListener('change', () => {
+        currentTelemetryLogs = [];
+        if (currentTab === 'reports') loadReportTable();
+        if (currentTab === 'manual') runManualImmediate();
+      });
+
+      initCharts();
+      initFireKarsilastirmaChart();
+      updateChartTheme();
+      onGlobalStokDegisti(AKTIF_STOK);
+    });
+
+    // --- GLOBAL STOK DEĞİŞTİRME MOTORU ---
+    async function onGlobalStokDegisti(yeniLot) {
+      AKTIF_STOK = yeniLot;
+      currentTelemetryLogs = [];
+      localStorage.setItem('secili_mes_stok', yeniLot);
+      resetManualSliders();
+
+      try {
+        await fetch(`/api/sistem/aktif-stok-ayarla?lot_no=${encodeURIComponent(yeniLot)}`, { method: 'POST' });
+      } catch (e) {
+        console.error("Backend stok ayar hatası:", e);
+      }
+
+      senkronizeEtTumPanelleri(yeniLot);
+
+      // 🎯 BURAYI EKLEYİN: Yeni stoğun polimer reçetesini otomatik getir
+      calistirAiAnalizi(true, "STOK DEĞİŞİMİ");
+    }
+
+    // --- TÜM PANELLERİ VE ROZETLERİ EŞİTLEME ---
+    function senkronizeEtTumPanelleri(lotNo) {
+      const stokAdi = STOK_ISIMLERI[lotNo] || lotNo;
+
+      // Rozet ve etiketleri güncelle
+      const elLiveStok = document.getElementById('txtLiveActiveStok');
+      if (elLiveStok) elLiveStok.innerText = stokAdi;
+
+      const elManualStok = document.getElementById('lblManualSelectedLot');
+      if (elManualStok) elManualStok.innerText = stokAdi;
+
+      const elManualBadge = document.getElementById('badgeManualActiveStok');
+      if (elManualBadge) elManualBadge.innerText = stokAdi;
+
+      const elAnalizStok = document.getElementById('txtAnalizSeciliStok');
+      if (elAnalizStok) elAnalizStok.innerText = stokAdi;
+
+      const elAnalizLot = document.getElementById('txtAnalizSeciliLot');
+      if (elAnalizLot) elAnalizLot.innerText = stokAdi;
+
+      const elDepoStok = document.getElementById('lblDepoStok');
+      if (elDepoStok) elDepoStok.innerText = stokAdi;
+
+      const elReportsStok = document.getElementById('txtReportsSeciliStok');
+      if (elReportsStok) elReportsStok.innerText = stokAdi;
+
+      const inpDepo = document.getElementById('inpDepoLotNo');
+      if (inpDepo) inpDepo.value = lotNo;
+
+      // Sekmelerdeki verileri yenile
+      if (typeof yukleFireAnalizi === 'function') yukleFireAnalizi();
+      if (typeof loadMatrixTable === 'function') loadMatrixTable();
+      if (currentTab === 'manual') runManualImmediate();
+    }
+
+    // --- KULLANICI GİRİŞ İŞLEMİ ---
+    async function handleUserLogin(e) {
+      if (e) e.preventDefault();
+      const userInput = document.getElementById('login-username') || document.getElementById('inpUserId');
+      const passInput = document.getElementById('login-password') || document.getElementById('inpPin');
+      const errorBox = document.getElementById('login-error-msg');
+
+      if (!userInput || !passInput) return;
+      const username = userInput.value.trim();
+      const password = passInput.value.trim();
+
+      if (errorBox) errorBox.classList.add('hidden');
+
+      try {
+        const res = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ kullanici_adi: username, sifre: password })
+        });
+
+        const data = await res.json();
+        if (res.ok && data.status === "success") {
+          sessionStorage.setItem('active_user', data.kullanici_adi);
+          sessionStorage.setItem('user_role', data.rol);
+          const modal = document.getElementById('login-modal');
+          if (modal) modal.classList.add('hidden');
+        } else {
+          let mesaj = typeof data.detail === 'string' ? data.detail : "Giriş başarısız!";
+          if (errorBox) {
+            errorBox.textContent = mesaj;
+            errorBox.classList.remove('hidden');
+          } else {
+            alert(mesaj);
+          }
+        }
+      } catch (err) {
+        if (errorBox) {
+          errorBox.textContent = "Sunucuya bağlanılamadı!";
+          errorBox.classList.remove('hidden');
+        }
+      }
+    }
+
+    // --- AÇIK / KARANLIK TEMA YÖNETİMİ ---
+    function toggleTheme() {
+      const html = document.documentElement;
+
+      if (html.classList.contains('dark')) {
+        html.classList.remove('dark');
+        localStorage.setItem('mes_theme', 'light');
+        updateThemeIcons(false);
+      } else {
+        html.classList.add('dark');
+        localStorage.setItem('mes_theme', 'dark');
+        updateThemeIcons(true);
+      }
+
+      updateChartTheme();
+    }
+
+    function updateThemeIcons(isDark) {
+      const sun = document.getElementById('iconSun');
+      const moon = document.getElementById('iconMoon');
+
+      if (!sun || !moon) return;
+
+      if (isDark) {
+        // Karanlık mod: Koyu kare üzerinde beyaz ay görünür
+        sun.classList.add('hidden');
+        moon.classList.remove('hidden');
+      } else {
+        // Aydınlık mod: Açık mavi kare üzerinde parlak güneş görünür
+        moon.classList.add('hidden');
+        sun.classList.remove('hidden');
+      }
+    }
+
+    function updateChartTheme() {
+      const isDark = document.documentElement.classList.contains('dark');
+      const gridColor = isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.06)';
+      const textColor = isDark ? '#64748b' : '#475569';
+
+      if (trendChart && trendChart.options && trendChart.options.scales) {
+        trendChart.options.scales.y.grid.color = gridColor;
+        trendChart.options.scales.x.ticks.color = textColor;
+        trendChart.options.scales.y.ticks.color = textColor;
+        trendChart.update();
+      }
+    }
+
+    // --- SEKME DEĞİŞTİRME ---
+    function switchView(tabName) {
+      currentTab = tabName;
+      // 1. Tüm sekme butonlarını bulun (nav-tab-btn sınıfına sahip olanlar veya nav- ile başlayanlar)
+      const allButtons = document.querySelectorAll('[id^="nav-"]');
+
+      // 2. İstisnasız TÜM butonlardaki aktif mavi renkleri temizleyin
+      allButtons.forEach(btn => {
+        btn.classList.remove(
+          'bg-sky-600', 'bg-sky-500', 'bg-blue-600', 'bg-blue-500',
+          'text-white', 'shadow-sm', 'active'
+        );
+        btn.classList.add('text-slate-600', 'dark:text-slate-300');
+      });
+
+      // 3. Tüm sekme içeriklerini gizleyin
+      const allContents = document.querySelectorAll('[id^="tab-"]');
+      allContents.forEach(tab => {
+        tab.classList.add('hidden');
+      });
+
+      // 4. Sadece tıklanan sekmenin içeriğini açın
+      const activeContent = document.getElementById(`tab-${tabName}`);
+      if (activeContent) {
+        activeContent.classList.remove('hidden');
+      }
+
+      // 5. Sadece tıklanan butonu mavi yapın
+      const activeBtn = document.getElementById(`nav-${tabName}`);
+      if (activeBtn) {
+        activeBtn.classList.remove('text-slate-600', 'dark:text-slate-300');
+        activeBtn.classList.add('bg-sky-600', 'text-white', 'shadow-sm');
+      }
+
+      // 6. AI Kayıtları sekmesine geçildiyse verileri çek
+      if (tabName === 'ai-logs' && typeof loadAiLogs === 'function') {
+        loadAiLogs();
+      }
+      if (tabName === 'matrix') { loadMatrixTable(); yukleFireAnalizi(); }
+      if (tabName === 'manual') { updateSliderLabels(); runManualImmediate(); }
+
+      if (tabName === 'live' || tabName === 'reports') {
+        loadReportTable();
+      }
+    }
+
+    // --- 1. SEKME: CANLI HAT DÖNGÜSÜ (3 SANİYEDE BİR) ---
+    setInterval(() => {
+      if (currentTab !== 'live') return;
+
+      const lot = AKTIF_STOK;
+      let baseT = lot.includes("LOT-B") ? 208.0 : (lot.includes("LOT-C") ? 184.0 : 182.0);
+      let baseM = lot.includes("LOT-B") ? 0.90 : (lot.includes("LOT-C") ? 1.80 : 1.35);
+
+      let t = Number((baseT + (Math.random() * 0.6 - 0.3)).toFixed(1));
+      let baseP = lot.includes("LOT-B") ? 5.2 : (lot.includes("LOT-C") ? 5.0 : 4.8);
+      let p = Number((baseP + (Math.random() * 0.16 - 0.08)).toFixed(1));
+      let m = Number((baseM + (Math.random() * 0.04 - 0.02)).toFixed(2));
+
+      const elT = document.getElementById('txtLiveTemp');
+      const elP = document.getElementById('txtLivePress');
+      const elM = document.getElementById('txtLiveMoist');
+      if (elT) elT.innerText = `${t} °C`;
+      if (elP) elP.innerText = `${p} bar`;
+      if (elM) elM.innerText = `%${m}`;
+
+      fetchLivePrediction(t, p, m, lot);
+    }, 3000);
+
+    async function fetchLivePrediction(temp, pressure, moisture, lot) {
+      try {
+        // 1. Arayüzde seçili makineyi al
+        const machineSelect = document.getElementById('machineSelect');
+        const machine = machineSelect ? machineSelect.value : 'INJ-01 (150T)';
+
+        const res = await fetch('/api/live-predict', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            temp: Number(temp),
+            pressure: Number(pressure),
+            moisture: Number(moisture),
+            lot_no: lot,
+            machine: machine
+          })
+        });
+
+        if (!res.ok) return;
+        const data = await res.json();
+
+        const setTxt = (id, val) => {
+          const el = document.getElementById(id);
+          if (el) el.innerText = val;
+        };
+
+        const isKritik = data.status === "KRİTİK";
+
+        // 2. Canlı Fire Oranı ve Renk Efekti
+        const scrapValEl = document.getElementById('txtLiveScrapVal');
+        if (scrapValEl) {
+          scrapValEl.innerText = `%${Number(data.scrap_rate).toFixed(2)}`;
+          scrapValEl.className = "font-mono text-4xl md:text-5xl font-black tracking-tight leading-none fire-value-glow";
+        }
+
+        setTxt('donutCenterVal', `%${data.hafiza_scrap_rate || data.scrap_rate}`);
+
+        // 3. Durum Rozeti (Badge)
+        const statusEl = document.getElementById('txtLiveStatus');
+        if (statusEl) {
+          statusEl.innerText = data.status;
+          statusEl.className = isKritik
+            ? "px-3 py-1 rounded-full text-xs font-bold bg-rose-500/20 text-rose-400 border border-rose-500/40"
+            : data.status === "RİSKLİ"
+              ? "px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-500 border border-amber-500/40"
+              : "px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40";
+        }
+
+        if (data.email_triggered && typeof showEmailAlert === 'function') {
+          showEmailAlert();
+        }
+
+        // 4. Hafıza Kartı & Yapay Zeka Teşhisi
+        const hafiza = data.hafiza_karti;
+        if (hafiza) {
+          const badge = document.getElementById('badgeHafizaDurum');
+          if (badge) {
+            badge.className = `px-2.5 py-0.5 rounded-full font-mono text-[10px] font-bold border ${hafiza.renk} ${isKritik ? 'border-rose-500/50 bg-rose-950/20' : 'border-emerald-500/50 bg-emerald-950/20'}`;
+            badge.innerText = hafiza.durum;
+          }
+          setTxt('txtHafizaBaslik', "Simülasyon tahmini");
+          setTxt('txtHafizaAciklama', hafiza.aciklama);
+        }
+
+        // 5. SHAP Donut Grafiği
+        if (data.shap && typeof donutChart !== 'undefined' && donutChart) {
+          setTxt('shapPctTemp', `%${data.shap.temp_pct}`);
+          setTxt('shapPctMoist', `%${data.shap.moist_pct}`);
+          donutChart.data.datasets[0].data = [data.shap.temp_pct, data.shap.moist_pct, data.shap.press_pct];
+          donutChart.update();
+        }
+
+        // 6. Trend Çizgi Grafiği
+        if (typeof trendChart !== 'undefined' && trendChart) {
+          trendChart.data.datasets[0].data.shift();
+          trendChart.data.datasets[0].data.push(data.scrap_rate);
+
+          const quality = Math.max(70, Math.min(100, Math.round(100 - (Number(data.scrap_rate) * 3.5))));
+          trendChart.data.datasets[1].data.shift();
+          trendChart.data.datasets[1].data.push(quality);
+          trendChart.update();
+        }
+
+        // 7. Akıllı AI Yorum Tetikleyici
+        if (typeof akilliAiTetikleyici === 'function') {
+          akilliAiTetikleyici(data.scrap_rate, data.status);
+        }
+
+      } catch (err) {
+        console.error("fetchLivePrediction hatası:", err);
+      }
+    }
+
+    // --- 2. SEKME: MANUEL TAHMİN (WHAT-IF) ---
+    function updateSliderLabels() {
+      const t = parseFloat(document.getElementById('rngManualTemp').value);
+      const p = parseFloat(document.getElementById('rngManualPress').value);
+      const m = parseFloat(document.getElementById('rngManualMoist').value);
+
+      document.getElementById('lblManualTemp').innerText = `${t.toFixed(1)} °C`;
+      document.getElementById('lblManualPress').innerText = `${p.toFixed(1)} bar`;
+      document.getElementById('lblManualMoist').innerText = `%${m.toFixed(2)}`;
+    }
+
+    function debouncedManual() {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(runManualImmediate, 100);
+    }
+
+    async function runManualImmediate() {
+      const rngT = document.getElementById('rngManualTemp');
+      if (!rngT) return;
+      const t = parseFloat(rngT.value);
+      const p = parseFloat(document.getElementById('rngManualPress').value);
+      const m = parseFloat(document.getElementById('rngManualMoist').value);
+      const lot = AKTIF_STOK;
+
+      try {
+        const res = await fetch('/api/manual-predict', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ temp: t, pressure: p, moisture: m, lot_no: lot, machine: document.getElementById('machineSelect')?.value || 'INJ-01 (150T)' })
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+
+        document.getElementById('txtManualScrapVal').innerText = `%${data.scrap_rate}`;
+        const stEl = document.getElementById('txtManualStatus');
+        const prEl = document.getElementById('txtManualPrescription');
+
+        if (stEl) stEl.innerText = data.status;
+        if (data.status === "KRİTİK") {
+          if (stEl) stEl.className = "px-2.5 py-0.5 rounded-full bg-rose-500 text-white font-bold text-[10px] animate-pulse";
+          if (prEl) prEl.innerText = "Yüksek fire riski! Kovan sıcaklığı veya nem sınırların çok üzerinde.";
+          if (data.email_triggered) showEmailAlert();
+        } else if (data.status === "RİSKLİ") {
+          if (stEl) stEl.className = "px-2.5 py-0.5 rounded-full bg-amber-500 text-white font-bold text-[10px]";
+          if (prEl) prEl.innerText = "Sınır değerlere yaklaşıldı; parametreleri kontrol edin.";
+        } else {
+          if (stEl) stEl.className = "px-2.5 py-0.5 rounded-full bg-white/20 text-white font-bold text-[10px]";
+          if (prEl) prEl.innerText = "Bu parametrelerle öngörülen fire tolerans aralığındadır.";
+        }
+      } catch (e) { }
+    }
+
+    function setManualCrisisValues() {
+      const p = getSimulationReference();
+      document.getElementById('rngManualTemp').value = Math.min(225, p.temp + 11);
+      document.getElementById('rngManualPress').value = Math.min(6.5, p.pressure + 0.9);
+      document.getElementById('rngManualMoist').value = Math.min(4, p.moisture + 1.4);
+      updateSliderLabels();
+      runManualImmediate();
+    }
+
+    function getSimulationReference() {
+      return ({'LOT-A-901': {temp:182, pressure:4.8, moisture:1.35},
+        'LOT-B-204': {temp:208, pressure:5.2, moisture:0.90},
+        'LOT-C-102': {temp:184, pressure:5.0, moisture:1.80}})[AKTIF_STOK] ||
+        {temp:182, pressure:4.8, moisture:1.35};
+    }
+    function resetManualSliders() {
+      const p = getSimulationReference();
+      document.getElementById('rngManualTemp').value = p.temp;
+      document.getElementById('rngManualPress').value = p.pressure;
+      document.getElementById('rngManualMoist').value = p.moisture;
+      updateSliderLabels();
+      runManualImmediate();
+    }
+
+    // --- 3. SEKME: STOK HAFIZASI (DONUT VE MATRİS) ---
+    async function loadMatrixTable() {
+      try {
+        const res = await fetch('/api/stok-risk-tablosu');
+        if (!res.ok) return;
+        const rows = await res.json();
+        const tbody = document.getElementById('tblMatrixBody');
+        if (!tbody) return;
+
+        tbody.innerHTML = rows.map(r => {
+          const stokEtiketi = STOK_ISIMLERI[r.lot_no] || r.lot_no;
+          return `
+          <tr class="hover:bg-slate-50 dark:hover:bg-mes-darkSub/50">
+            <td class="p-2.5 font-bold text-sky-500">${stokEtiketi}</td>
+            <td class="p-2.5 text-emerald-500">${r.dogru_proses_sicaklik}</td>
+            <td class="p-2.5 text-emerald-500">${r.dogru_proses_nem}</td>
+            <td class="p-2.5 text-rose-400">${r.fire_ihtimali_sicaklik}</td>
+            <td class="p-2.5 font-bold text-slate-800 dark:text-white">${r.beklenen_fire_ihtimali}</td>
+            <td class="p-2.5 text-right"><span class="px-1.5 py-0.5 rounded text-[9px] bg-slate-800 text-slate-300">${r.durum}</span></td>
+          </tr>
+        `;
+        }).join('');
+      } catch (e) { }
+    }
+
+    async function yukleFireAnalizi() {
+      try {
+        const requestedLot = AKTIF_STOK;
+        const res = await fetch(`/api/fire/analiz/${encodeURIComponent(requestedLot)}`);
+        if (!res.ok) throw new Error(`Sunucu hatası (${res.status})`);
+        const data = await res.json();
+        if (requestedLot !== AKTIF_STOK) return;
+
+        const setTxt = (id, val) => {
+          const el = document.getElementById(id);
+          if (el) el.innerText = val;
+        };
+
+        setTxt('txtToplamZayiatKg', `${data.toplam_kayip_kg} kg`);
+        setTxt('txtDepoFireKg', `${data.depo_firesi_kg} kg`);
+        setTxt('txtProsesFireKg', `${data.proses_firesi_kg} kg`);
+        setTxt('txtDepoPayYuzde', `%${data.kayip_agirligi?.depo_payi_yuzde || 0}`);
+        setTxt('txtProsesPayYuzde', `%${data.kayip_agirligi?.proses_payi_yuzde || 0}`);
+
+        if (fireKarsilastirmaChart) {
+          const dKg = data.depo_firesi_kg || 0;
+          const pKg = data.proses_firesi_kg || 0;
+          fireKarsilastirmaChart.data.datasets[0].data = (dKg === 0 && pKg === 0) ? [0, 0] : [dKg, pKg];
+          fireKarsilastirmaChart.update();
+        }
+      } catch (err) {
+        console.error("Fire analiz yükleme hatası:", err);
+      }
+    }
+
+    async function kaydetDepoFiresi(e) {
+      if (e) e.preventDefault();
+      const feedback = document.getElementById('depo-fire-feedback');
+      if (feedback) feedback.classList.add('hidden');
+
+      const payload = {
+        lot_no: AKTIF_STOK,
+        fire_nedeni: document.getElementById('inpDepoNeden').value,
+        miktar_kg: parseFloat(document.getElementById('inpDepoMiktar').value),
+        aciklama: document.getElementById('inpDepoAciklama').value,
+        kullanici: sessionStorage.getItem('active_user') || 'depo_sorumlusu'
+      };
+
+      try {
+        const res = await fetch('/api/fire/depo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+
+        if (res.ok && data.status === 'success') {
+          if (feedback) {
+            feedback.innerText = "✓ Depo firesi kaydedildi.";
+            feedback.className = "text-xs text-center font-medium text-emerald-400 block";
+          }
+          document.getElementById('inpDepoMiktar').value = '';
+          document.getElementById('inpDepoAciklama').value = '';
+          yukleFireAnalizi();
+        } else {
+          throw new Error(data.detail || "Hata oluştu");
+        }
+      } catch (err) {
+        if (feedback) {
+          feedback.innerText = `✕ ${err.message}`;
+          feedback.className = "text-xs text-center font-medium text-rose-400 block";
+        }
+      }
+    }
+
+    // --- 4. SEKME: TELEMETRİ RAPORLARI TABLOSU ---
+    // En üstte tanımlı olsun
+    const stockSelector = document.getElementById('lotSelect');
+
+    // Seçilen stok adına göre doğru LOT kodunu eşleştiren tablo
+    function getSelectedLot() {
+      if (!stockSelector) return 'LOT-B-204';
+      const val = stockSelector.value;
+
+      if (val.includes('Stok-1') || val === 'LOT-A-901' || val.includes('PP')) return 'LOT-A-901';
+      if (val.includes('Stok-2') || val === 'LOT-B-204' || val.includes('ABS')) return 'LOT-B-204';
+      if (val.includes('Stok-3') || val === 'LOT-C-102' || val.includes('PA66')) return 'LOT-C-102';
+      return val; // Doğrudan LOT kodu tutuluyorsa
+    }
+
+    // loadReportTable fonksiyonu içindeki render kısmı:
+    async function loadReportTable() {
+      const tbody = document.getElementById('telemetryTableBody');
+      if (!tbody) return;
+
+      const targetLot = typeof getSelectedLot === 'function' ? getSelectedLot() : 'ALL';
+      const machineSelector = document.getElementById('machineSelect');
+      const selectedMachine = machineSelector ? machineSelector.value : 'ALL';
+
+      try {
+        // Doğrudan seçilen filtreleri API'ye soruyoruz:
+        const url = `/api/rapor-verisi?lot=${encodeURIComponent(targetLot)}&machine=${encodeURIComponent(selectedMachine)}&t=${Date.now()}`;
+        const res = await fetch(url);
+        if (!res.ok) return;
+
+        const logs = await res.json();
+        if (targetLot !== getSelectedLot() || selectedMachine !== (machineSelector ? machineSelector.value : 'ALL')) return;
+        currentTelemetryLogs = logs;
+
+        // Canlı Hat Kartı
+        if (logs.length > 0) {
+          const sonVurus = logs[0];
+          const liveScrap = document.getElementById('liveScrapRate') || document.getElementById('gaugeValue');
+          const liveStatus = document.getElementById('liveStatusBadge') || document.getElementById('lineStatus');
+          const isKritik = sonVurus.status === 'KRİTİK';
+
+          if (liveScrap) {
+            liveScrap.textContent = `%${Number(sonVurus.pred_scrap).toFixed(2)}`;
+            liveScrap.className = isKritik ? "text-3xl font-black text-rose-500 animate-pulse" : "text-3xl font-black text-emerald-500";
+          }
+          if (liveStatus) {
+            liveStatus.textContent = sonVurus.status;
+            liveStatus.className = isKritik
+              ? "px-2.5 py-1 rounded-full text-xs font-bold bg-rose-500/10 text-rose-500 border border-rose-500/30"
+              : "px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/30";
+          }
+        }
+
+        // Tablo Boşsa
+        if (logs.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-400 text-xs">Bu seçim için henüz veritabanında vuruş kaydı yok.</td></tr>`;
+          return;
+        }
+
+        // Tabloyu Bas (Hiç filtre yapmadan, gelen neyse onu basar)
+        tbody.innerHTML = logs.map(l => {
+          const isKritik = l.status === 'KRİTİK';
+          return `
+        <tr class="hover:bg-slate-800/40 border-b border-slate-800/60 transition">
+          <td class="py-2.5 px-3 text-slate-400 font-mono text-xs">${l.timestamp}</td>
+          <td class="py-2.5 px-3 font-mono font-bold text-sky-400 text-xs">${l.machine}</td>
+          <td class="py-2.5 px-3 text-slate-800 dark:text-slate-200 text-xs">${l.lot_no}</td>
+          <td class="py-2.5 px-3 text-xs">${l.temp_c}°C</td>
+          <td class="py-2.5 px-3 text-xs font-bold ${isKritik ? 'text-rose-500' : 'text-emerald-400'}">%${Number(l.pred_scrap).toFixed(2)}</td>
+          <td class="py-2.5 px-3 text-right">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isKritik ? 'bg-rose-500/20 text-rose-400' : 'bg-emerald-500/20 text-emerald-400'}">
+              ${l.status}
+            </span>
+          </td>
+        </tr>
+      `;
+        }).join('');
+
+      } catch (err) {
+        console.error("Tablo yükleme hatası:", err);
+      }
+    }
+
+    function exportTelemetryToCSV() {
+      if (!currentTelemetryLogs || currentTelemetryLogs.length === 0) {
+        alert("İndirilecek telemetri kaydı bulunamadı.");
+        return;
+      }
+
+      const targetLot = getSelectedLot();
+      const csvCell = value => {
+        let text = String(value ?? '');
+        if (/^[\t\r\n ]*[=+@-]/.test(text)) text = "'" + text;
+        return `"${text.replace(/"/g, '""')}"`;
+      };
+      // Makine / Hat sütunu eklendi:
+      let csvContent = "\uFEFFSaat,Makine / Hat,Stok Kodu,Sicaklik (C),Fire Orani (%),Durum\n";
+
+      currentTelemetryLogs.forEach(row => {
+        const time = row.timestamp || '';
+        const machine = row.machine || 'INJ-01 (150T)';
+        const lot = row.lot_no || '';
+        const temp = row.temp_c !== undefined ? row.temp_c : '';
+        const scrap = row.pred_scrap !== undefined ? row.pred_scrap : '';
+        const status = row.status || '';
+        csvContent += [time, machine, lot, temp, scrap, status].map(csvCell).join(',') + '\n';
+      });
+
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.setAttribute("download", `telemetri_${targetLot}_${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
+    function exportTelemetryToExcel() {
+      if (!currentTelemetryLogs || currentTelemetryLogs.length === 0) {
+        alert("İndirilecek telemetri kaydı bulunamadı.");
+        return;
+      }
+
+      const lot = getSelectedLot();
+      const machine = document.getElementById('machineSelect')?.value || 'ALL';
+      const link = document.createElement("a");
+      link.href = `/api/rapor-indir?format=xlsx&lot=${encodeURIComponent(lot)}&machine=${encodeURIComponent(machine)}`;
+      link.setAttribute("download", `telemetri_${lot}.xlsx`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
+    // Tek zamanlayıcıyla yalnızca rapor sekmesi açıkken yenile.
+    setInterval(() => { if (currentTab === 'reports') loadReportTable(); }, 3000);
+
+    async function loadTelemetryData() {
+      const tbodyA = document.getElementById('telemetry-LOT-A-901');
+      const tbodyB = document.getElementById('telemetry-LOT-B-204');
+      const tbodyC = document.getElementById('telemetry-LOT-C-102');
+
+      // Canlı hat sekmesi açık değilse gereksiz işlem yapmasın
+      if (!tbodyA && !tbodyB && !tbodyC) return;
+
+      try {
+        const res = await fetch('/api/rapor-verisi?t=' + Date.now());
+        if (!res.ok) throw new Error("Veri çekilemedi");
+        const logs = await res.json();
+
+        if (!Array.isArray(logs) || logs.length === 0) return;
+
+        // Satır oluşturma şablonu
+        const renderMiniRow = (l) => {
+          const isKritik = l.status === 'KRİTİK' || l.status === 'RİSKLİ' || Number(l.pred_scrap) >= 3.5;
+          const badgeClass = isKritik
+            ? 'bg-rose-500/10 text-rose-500 border border-rose-500/20'
+            : 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20';
+          const fireClass = isKritik ? 'text-rose-500 font-bold' : 'text-slate-800 dark:text-slate-200';
+
+          return `
+        <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+          <td class="py-2 text-slate-400 font-mono text-[11px]">${l.timestamp || '-'}</td>
+          <td class="py-2 font-medium">${l.temp_c !== undefined ? l.temp_c + '°C' : '-'}</td>
+          <td class="py-2 ${fireClass}">%${l.pred_scrap !== undefined ? Number(l.pred_scrap).toFixed(2) : '-'}</td>
+          <td class="py-2 text-right"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeClass}">${l.status || 'OPTİMAL'}</span></td>
+        </tr>
+      `;
+        };
+
+        // Her stoğun tablosunu kendi verisiyle doldur
+        const populate = (targetTbody, lotNo) => {
+          if (!targetTbody) return;
+          const lotLogs = logs.filter(item => item.lot_no === lotNo);
+          if (lotLogs.length === 0) {
+            targetTbody.innerHTML = `<tr><td colspan="4" class="py-3 text-center text-slate-400">Veri bekleniyor...</td></tr>`;
+          } else {
+            // En son gelen 7 kaydı göster
+            targetTbody.innerHTML = lotLogs.slice(0, 7).map(renderMiniRow).join('');
+          }
+        };
+
+        populate(tbodyA, 'LOT-A-901');
+        populate(tbodyB, 'LOT-B-204');
+        populate(tbodyC, 'LOT-C-102');
+
+      } catch (err) {
+        console.error("Telemetri tablosu hatası:", err);
+      }
+    }
+
+    // 1. Sayfa ilk yüklendiğinde çalıştır
+    document.addEventListener('DOMContentLoaded', loadTelemetryData);
+
+    // 3. Her 3 saniyede bir otomatik yenile
+    setInterval(loadTelemetryData, 3000);
+
+    // Veritabanındaki kayıtları arayüze çeken fonksiyon
+    async function loadAiLogs() {
+      const tbody = document.getElementById('aiLogsTableBody');
+      if (!tbody) return;
+
+      try {
+        const res = await fetch('/api/ai-logs');
+        const data = await res.json();
+
+        if (!Array.isArray(data) || data.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-slate-400 dark:text-slate-500">Veritabanında kayıt bulunamadı.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = data.map(log => {
+          const isHigh = log.scrap_rate >= 3.5;
+          const badgeClass = isHigh
+            ? 'bg-rose-50 text-rose-600 border-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/20'
+            : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20';
+
+          return `
+        <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition border-b border-slate-200 dark:border-slate-800 text-xs">
+          <!-- Zaman Damgası -->
+          <td class="p-3.5 font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">${log.timestamp}</td>
+          
+          <!-- Stok / Malzeme -->
+          <td class="p-3.5 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+            ${log.material}
+            <span class="text-slate-400 dark:text-slate-500 text-[10px] block font-normal">${log.stock_code}</span>
+          </td>
+          
+          <!-- Tahmini Fire Oranı -->
+          <td class="p-3.5 whitespace-nowrap">
+            <span class="px-2.5 py-1 rounded-full font-bold text-xs border ${badgeClass}">
+              %${Number(log.scrap_rate).toFixed(2)}
+            </span>
+          </td>
+          
+          <!-- Kritik Parametreler -->
+          <td class="p-3.5 whitespace-nowrap">
+            <span class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono text-[11px] border border-slate-200 dark:border-slate-700/60">
+              ${log.critical_params}
+            </span>
+          </td>
+          
+          <!-- Yapay Zeka Yorumu & Aksiyon Kartı -->
+          <td class="p-3.5 max-w-xl">
+            <div class="bg-slate-50 dark:bg-slate-800/70 text-slate-800 dark:text-slate-200 p-3 rounded-xl border border-slate-200 dark:border-slate-700/60 leading-relaxed shadow-sm">
+              ${log.ai_comment}
+            </div>
+          </td>
+        </tr>
+      `;
+        }).join('');
+
+      } catch (err) {
+        console.error("Tablo yükleme hatası:", err);
+        tbody.innerHTML = `<tr><td colspan="5" class="p-6 text-center text-rose-500">Kayıtlar yüklenemedi: ${err.message}</td></tr>`;
+      }
+    }
+    // --- GRAFİKLERİN ÇİZİMİ ---
+    function initCharts() {
+      if (typeof Chart === 'undefined') return;
+      const ctxDonut = document.getElementById('donutShap');
+      if (ctxDonut) {
+        donutChart = new Chart(ctxDonut.getContext('2d'), {
+          type: 'doughnut',
+          data: {
+            datasets: [{
+              data: [33, 34, 33],
+              backgroundColor: ['#0ea5e9', '#06b6d4', '#6366f1'],
+              borderWidth: 0
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '74%',
+            plugins: { legend: { display: false } }
+          }
+        });
+      }
+
+      const ctxLine = document.getElementById('lineTrend');
+      if (ctxLine) {
+        trendChart = new Chart(ctxLine.getContext('2d'), {
+          type: 'line',
+          data: {
+            labels: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', 'Şimdi'],
+            datasets: [
+              {
+                label: 'Fire (%)',
+                data: [1.4, 1.5, 1.4, 1.5, 1.4, 1.5, 1.4, 1.5, 1.4, 1.5, 1.4, 1.45],
+                borderColor: '#0ea5e9',
+                borderWidth: 2,
+                tension: 0.45,
+                pointRadius: 0
+              },
+              {
+                label: 'Kalite (%)',
+                data: [98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98.2],
+                borderColor: '#06b6d4',
+                borderWidth: 1.5,
+                tension: 0.45,
+                pointRadius: 0,
+                borderDash: [2, 2]
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              x: { grid: { display: false }, ticks: { color: '#64748b', font: { size: 9 } } },
+              y: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#64748b', font: { size: 9 } } }
+            }
+          }
+        });
+      }
+    }
+
+    function initFireKarsilastirmaChart() {
+      if (typeof Chart === 'undefined') return;
+      const ctx = document.getElementById('fireKarsilastirmaChart');
+      if (!ctx) return;
+
+      if (fireKarsilastirmaChart) {
+        fireKarsilastirmaChart.destroy();
+      }
+
+      fireKarsilastirmaChart = new Chart(ctx.getContext('2d'), {
+        type: 'doughnut',
+        data: {
+          labels: ['Depo Firesi', 'Proses Firesi'],
+          datasets: [{
+            data: [0, 0],
+            backgroundColor: ['#f59e0b', '#06b6d4'],
+            borderWidth: 0,
+            cutout: '72%'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'bottom',
+              labels: { color: '#94a3b8', font: { size: 10 }, padding: 8 }
+            }
+          }
+        }
+      });
+    }
+
+    // --- ARKA PLAN CANLI SENKRONİZASYON (HER 3 SANİYEDE) ---
+    setInterval(async () => {
+      try {
+        const matrixTab = document.getElementById('tab-matrix');
+        if (matrixTab && !matrixTab.classList.contains('hidden')) {
+          await yukleFireAnalizi();
+        }
+      } catch (err) { }
+    }, 3000);
+
+    let sonYorumlananDurum = "OPTİMAL";
+    let sonOtomatikYorumZamani = 0;
+
+    function akilliAiTetikleyici(fireOrani, status) {
+      const simdi = Date.now();
+      const sayisalFire = parseFloat(fireOrani) || 0;
+      const kritikMi = status === "KRİTİK" || sayisalFire >= 3.5;
+
+      // Şart: Durum yeni KRİTİK olduysa veya kritik durum 60 saniyeden uzun süredir devam ediyorsa
+      if (kritikMi && (sonYorumlananDurum !== "KRİTİK" || (simdi - sonOtomatikYorumZamani > 60000))) {
+        sonYorumlananDurum = "KRİTİK";
+        sonOtomatikYorumZamani = simdi;
+
+        console.warn(`🚨 [AI OTO-TETİK]: Kritik fire (%${sayisalFire}) tespit edildi. AI teşhisi başlatılıyor.`);
+        calistirAiAnalizi(true, "KRİZ / ANOMALİ");
+      } else if (!kritikMi && sonYorumlananDurum === "KRİTİK") {
+        sonYorumlananDurum = "OPTİMAL";
+      }
+    }
+
+    async function calistirAiAnalizi() {
+      const btn = document.getElementById('btnAiAnaliz');
+      const spinner = document.getElementById('aiSpinner');
+      const badge = document.getElementById('aiBadgeOncelik');
+      const listTeshis = document.getElementById('aiListTeshisler');
+      const listAksiyon = document.getElementById('aiListAksiyonlar');
+
+      if (spinner) spinner.classList.remove('hidden');
+      if (btn) btn.disabled = true;
+      if (badge) {
+        badge.className = "text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 animate-pulse";
+        badge.innerText = "ANALİZ EDİLİYOR...";
+      }
+
+      try {
+        const res = await fetch('/api/ai/fire-yorumu', { method: 'POST' });
+        const data = await res.json();
+
+        if (res.ok && data.status === 'success') {
+          // 1. Rozet ve Skorlar
+          if (badge) {
+            if (data.oncelik === 'KRİTİK') {
+              badge.className = "text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/40";
+            } else if (data.oncelik === 'DİKKAT') {
+              badge.className = "text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40";
+            } else {
+              badge.className = "text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40";
+            }
+            badge.innerText = `ÖNCELİK: ${data.oncelik}`;
+          }
+
+          document.getElementById('aiTxtGuvenSkoru').innerText = `Model güven skoru hesaplanmadı`;
+          document.getElementById('aiTxtMalzeme').innerText = data.polimer_adi;
+          document.getElementById('aiTxtDagilim').innerText = `Depo: %${data.depo_payi} | Proses: %${data.proses_payi}`;
+          document.getElementById('aiTxtTolerans').innerText = 'YALNIZCA SİMÜLASYON';
+
+          // 2. Teşhis Maddeleri
+          if (listTeshis) {
+            listTeshis.innerHTML = data.teshisler.map(t => `
+          <li class="flex items-start gap-2">
+            <span class="text-cyan-500 font-bold">›</span>
+            <span>${t}</span>
+          </li>
+        `).join('');
+          }
+
+          // 3. Aksiyon Maddeleri
+          // Aksiyon Maddeleri (Açık modda yumuşak lila, karanlık modda koyu mor kutu)
+          if (listAksiyon) {
+            listAksiyon.innerHTML = data.aksiyonlar.length > 0
+              ? data.aksiyonlar.map(a => `
+              <li class="flex items-start gap-2 bg-purple-100/70 dark:bg-purple-900/30 p-2.5 rounded-xl border border-purple-200 dark:border-purple-500/20 text-slate-800 dark:text-slate-100">
+                <span class="text-purple-600 dark:text-purple-300 font-bold">⚡</span>
+                <span>${a}</span>
+              </li>
+            `).join('')
+              : '<li class="text-slate-400 p-2">Simülasyon, gerçek üretim için doğrulanmamıştır.</li>';
+          }
+        }
+      } catch (err) {
+        if (listTeshis) listTeshis.innerHTML = '<li class="text-rose-400">Yapay zeka analiz servisiyle bağlantı kurulamadı.</li>';
+      } finally {
+        if (spinner) spinner.classList.add('hidden');
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    // Sayfa açıldığında Canlı Hat sekmesini varsayılan olarak aktif eder
+    document.addEventListener('DOMContentLoaded', () => {
+      switchView('live');
+    });
+
+  </script>
+
+
+</body>
+
+</html>
